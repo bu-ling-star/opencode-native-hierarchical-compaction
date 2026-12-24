@@ -3,9 +3,7 @@ import assert from "node:assert/strict"
 import { setImmediate as tick } from "node:timers/promises"
 import { EventEmitter, on } from "node:events"
 
-delete process.env.COMPACT_RHYTHM_GROWTH
 delete process.env.COMPACT_RHYTHM_NATIVE_LIMIT
-delete process.env.COMPACT_RHYTHM_MERGE_TOKENS
 delete process.env.COMPACT_RHYTHM_SESSION
 delete process.env.COMPACT_RHYTHM_MERGE_GAP
 process.env.COMPACT_RHYTHM_DEBUG = ""
@@ -52,7 +50,7 @@ async function setup({ compact, generate, saved, instance = plugin, storage = ne
   async function finish(sid) {
     await emit("execution.succeeded", {}, sid)
   }
-  async function summarize(messages, output = 120000) {
+  async function summarize(messages, output = 130000) {
     await step({ input: 5000, output })
     await finish()
     await emit("compaction.started", { reason: "manual" })
@@ -74,7 +72,7 @@ test("restart retains growth until a checkpoint resets the baseline", async () =
   await next.step({ input: 57823 })
   await next.finish()
   assert.deepEqual(next.requests, [])
-  await next.step({ input: 121347 })
+  await next.step({ input: 131347 })
   await next.finish()
   assert.deepEqual(next.requests, ["a"])
   await next.emit("compaction.ended", { text: "native" })
@@ -91,7 +89,7 @@ test("scoped runs ignore other sessions even during compaction and cleanup", asy
   const { step, finish, emit, requests, storage } = await setup({ instance })
   storage.set("state:b", { n: 9 })
   for (const sid of ["b", "a"]) {
-    await step({ input: 123, output: 120000 }, sid)
+    await step({ input: 123, output: 130000 }, sid)
     await finish(sid)
     await emit("compaction.ended", { text: "native" }, sid)
   }
@@ -100,13 +98,13 @@ test("scoped runs ignore other sessions even during compaction and cleanup", asy
   assert.equal(storage.has("base:b"), false)
 })
 
-test("120k turn boundary counts cache reads, writes and output once, only on success", async () => {
+test("130k turn boundary counts cache reads, writes and output once, only on success", async () => {
   const { requests, step, finish, emit } = await setup()
   await step({ input: 2000, output: 200 })
-  await step({ input: 2000, cache: { read: 119000, write: 900 }, output: 99 })
+  await step({ input: 2000, cache: { read: 129000, write: 900 }, output: 99 })
   await finish()
   assert.deepEqual(requests, [])
-  await step({ input: 2000, cache: { read: 119000, write: 900 }, output: 100 })
+  await step({ input: 2000, cache: { read: 129000, write: 900 }, output: 100 })
   assert.deepEqual(requests, [])
   await finish()
   await emit("compaction.started")
@@ -125,7 +123,7 @@ test("skip, sync throw, rejection unlock immediately; queued input waits for lif
     return { delivery: "steer" }
   } })
   for (let n = 0; n < 5; n++) {
-    await step({ input: 1, output: 120000 })
+    await step({ input: 1, output: 130000 })
     await finish()
   }
   assert.equal(requests.length, 4)
@@ -133,19 +131,19 @@ test("skip, sync throw, rejection unlock immediately; queued input waits for lif
   await step({ input: 99999, output: 1 })
   await finish()
   assert.equal(requests.length, 4)
-  await step({ input: 210000, output: 1 })
+  await step({ input: 230000, output: 1 })
   await finish()
   assert.equal(requests.length, 5)
 })
 
 test("interruption clears the sample, pending requests do not block other sessions", async () => {
   const { step, finish, requests, emit } = await setup()
-  await step({ input: 100, output: 120000 })
+  await step({ input: 100, output: 130000 })
   await emit("execution.interrupted")
   await finish()
   assert.deepEqual(requests, [])
   for (const sid of ["a", "b"]) {
-    await step({ input: 100, output: 120000 }, sid)
+    await step({ input: 100, output: 130000 }, sid)
     await finish(sid)
   }
   assert.deepEqual(requests, ["a", "b"])
@@ -194,11 +192,11 @@ test("a copy of an old block cannot replace new progress", async () => {
 test("tool boundary queues once before turn end, native limit takes priority", async () => {
   const { requests, emit, step, finish, hooks, prompts } = await setup()
   await step({ input: 10000 })
-  await emit("step.ended", { finish: "tool-calls", tokens: { input: 130000, output: 1 } })
+  await emit("step.ended", { finish: "tool-calls", tokens: { input: 140000, output: 1 } })
   assert.deepEqual(requests, ["a"])
   await finish()
   await emit("compaction.ended", { text: "native" })
-  await step({ input: 140000 })
+  await step({ input: 136000 })
   await emit("step.ended", { finish: "tool-calls", tokens: { input: 265999, output: 1 } })
   await finish()
   const event = { sessionID: "a", messages: [] }
@@ -214,7 +212,7 @@ test("native compaction resets the chain even when its summary copied old block 
   await s.emit("compaction.ended", { text: copied, reason: "auto" })
   assert.deepEqual(s.storage.get("state:a"), { n: 0, reset: true })
 
-  const next = await s.summarize([checkpoint(copied)], 120000)
+  const next = await s.summarize([checkpoint(copied)])
   assert.match(next, /<!-- oc-compact:#0 BASE -->[\s\S]*old layered summary/)
   assert.match(next, /<!-- oc-compact:#1 L1 /)
   assert.doesNotMatch(next, /<!-- oc-compact:#9 /)
@@ -224,7 +222,7 @@ test("native compaction resets the chain even when its summary copied old block 
 
 test("late auto-start event does not relabel a successfully generated plugin checkpoint", async () => {
   const s = await setup({ generate: () => template })
-  await s.step({ input: 5000, output: 120000 })
+  await s.step({ input: 5000, output: 130000 })
   await s.finish()
   await s.emit("compaction.started", { reason: "manual" })
   const event = { sessionID: "a", messages: [checkpoint("native baseline")] }
@@ -297,7 +295,7 @@ test("native cap and fresh growth take priority even on a due tool step", async 
   s.storage.set("base:a", 5000)
   await toolStep(s, 266000)
   assert.deepEqual(s.requests, [])
-  await toolStep(s, 125000)
+  await toolStep(s, 135000)
   const l1 = block(1, "source").replace("#1 -->", "#1 L1 tokens=60000 -->")
   const event = { sessionID: "a", messages: [checkpoint(l1)] }
   await s.hooks.compaction(event)

@@ -1,14 +1,15 @@
 /**
  * compact-rhythm v5.2. Only our own steer requests produce layered checkpoints.
- * Preserve the native baseline and sealed L2 blocks; roll up fresh L1 at 60k.
+ * Preserve the native baseline and sealed L2 blocks when rolling up L1.
  * Leave native auto compaction and the main session prefix to OpenCode.
  */
 
 import { appendFileSync } from "node:fs"
 import { createHash } from "node:crypto"
 
-const DEFAULT_GROWTH = 120_000
-const DEFAULT_MERGE_TOKENS = 60_000
+// 压缩阈值（单位：tokens，填正整数）。修改后重启 OpenCode。
+const L1_THRESHOLD = 130_000 // 原文增长达到此值，生成一块 L1
+const L2_THRESHOLD = 60_000  // L1 摘要累计达到此值，安排合并为 L2
 
 function envNumber(name: string, fallback: number): number {
   const raw = process.env[name]
@@ -17,8 +18,6 @@ function envNumber(name: string, fallback: number): number {
   return Number.isSafeInteger(n) && n > 0 ? n : fallback
 }
 
-const GROWTH = envNumber("COMPACT_RHYTHM_GROWTH", DEFAULT_GROWTH)
-const MERGE_TOKENS = envNumber("COMPACT_RHYTHM_MERGE_TOKENS", DEFAULT_MERGE_TOKENS)
 const MERGE_GAP = envNumber("COMPACT_RHYTHM_MERGE_GAP", 2)
 const NATIVE_LIMIT = envNumber("COMPACT_RHYTHM_NATIVE_LIMIT", 266_000)
 const DEBUG = process.env.COMPACT_RHYTHM_DEBUG || ""
@@ -307,10 +306,10 @@ export default {
       // Never race native auto when the same step crosses both thresholds.
       if (sample.now >= NATIVE_LIMIT) return
       // Skip two completed steps, then merge at the next safe boundary.
-      // Another 120k of fresh text takes priority and starts a new gap.
+      // Reaching the L1 threshold again takes priority and starts a new gap.
       const rollup = state.rollup
-      const merge = growth < GROWTH && rollup?.left === 0
-      if (!merge && growth < GROWTH) {
+      const merge = growth < L1_THRESHOLD && rollup?.left === 0
+      if (!merge && growth < L1_THRESHOLD) {
         if (!rollup) return
         rollup.left--
         log({ sid, gap: true, boundary, ...rollup })
@@ -420,7 +419,7 @@ export default {
               continue
             }
             const n = blocks.length ? Math.max((await readState(sid)).n, blocks.at(-1)!.n) : 0
-            const due = blocks.reduce((sum, b) => sum + b.l1Tokens, 0) >= MERGE_TOKENS
+            const due = blocks.reduce((sum, b) => sum + b.l1Tokens, 0) >= L2_THRESHOLD
             await saveState(sid, due ? { n, left: MERGE_GAP } : { n })
             log({ ev: type, sid, reason: data.reason, blocks: blocks.length, n, gapSteps: due ? MERGE_GAP : 0 })
           } else if (type === "session.deleted") {
@@ -473,7 +472,7 @@ export default {
         const next = Math.max(saved.n, old.at(-1)?.n ?? 0) + 1
         const previous = old.reduce((sum, b) => sum + b.l1Tokens, 0)
         // Recheck the active checkpoint after rewind or native reset.
-        const merged = !!state.pending.merge && previous >= MERGE_TOKENS
+        const merged = !!state.pending.merge && previous >= L2_THRESHOLD
         const mode = merged ? "merge" : old.length ? "append" : "wrap"
         const t0 = Date.now()
         const l1 = merged ? old.filter(b => b.l1Tokens) : []
