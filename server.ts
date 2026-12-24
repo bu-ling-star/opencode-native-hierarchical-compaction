@@ -19,7 +19,7 @@ function envNumber(name: string, fallback: number): number {
 }
 
 const MERGE_GAP = envNumber("COMPACT_RHYTHM_MERGE_GAP", 2)
-const NATIVE_LIMIT = envNumber("COMPACT_RHYTHM_NATIVE_LIMIT", 266_000)
+const NATIVE_LIMIT = envNumber("COMPACT_RHYTHM_NATIVE_LIMIT", 266_000) //原生压缩让路阈值，达到此阈值不再请求L1、L2压缩
 const DEBUG = process.env.COMPACT_RHYTHM_DEBUG || ""
 const ONLY_SESSION = process.env.COMPACT_RHYTHM_SESSION
 
